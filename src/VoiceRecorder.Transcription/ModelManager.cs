@@ -6,12 +6,14 @@ namespace VoiceRecorder.Transcription;
 /// <param name="FileName">Nombre del archivo en caché.</param>
 /// <param name="DisplayName">Etiqueta para la UI.</param>
 /// <param name="Type">Variante GGML.</param>
+/// <param name="Sha256">Expected digest of the catalog artifact.</param>
 /// <param name="Quantization">Cuantización (tamaño/velocidad).</param>
 public sealed record WhisperModelInfo(
     string FileName,
     string DisplayName,
     GgmlType Type,
-    QuantizationType Quantization);
+    QuantizationType Quantization,
+    string Sha256);
 
 /// <summary>
 /// Descarga y cachea los modelos (Whisper GGML y Silero VAD) en
@@ -21,13 +23,13 @@ public sealed class ModelManager
 {
     public static readonly IReadOnlyList<WhisperModelInfo> Catalog =
     [
-        new("ggml-tiny-q5_1.bin", "Tiny · el más rápido", GgmlType.Tiny, QuantizationType.Q5_1),
-        new("ggml-base-q5_1.bin", "Base · rápido (por defecto)", GgmlType.Base, QuantizationType.Q5_1),
-        new("ggml-base.bin", "Base · sin cuantizar", GgmlType.Base, QuantizationType.NoQuantization),
-        new("ggml-small-q5_1.bin", "Small · más preciso", GgmlType.Small, QuantizationType.Q5_1),
+        new("ggml-tiny-q5_1.bin", "Tiny · el más rápido", GgmlType.Tiny, QuantizationType.Q5_1, "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"),
+        new("ggml-base-q5_1.bin", "Base · rápido (por defecto)", GgmlType.Base, QuantizationType.Q5_1, "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"),
+        new("ggml-base.bin", "Base · sin cuantizar", GgmlType.Base, QuantizationType.NoQuantization, "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"),
+        new("ggml-small-q5_1.bin", "Small · más preciso", GgmlType.Small, QuantizationType.Q5_1, "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"),
         // ~574 MB. Mucho más preciso en español; pensado para transcribir lo
         // grabado al detener (en directo, en CPU, se quedaría atrás).
-        new("ggml-large-v3-turbo-q5_0.bin", "Large v3 Turbo · máxima precisión (574 MB)", GgmlType.LargeV3Turbo, QuantizationType.Q5_0),
+        new("ggml-large-v3-turbo-q5_0.bin", "Large v3 Turbo · máxima precisión (574 MB)", GgmlType.LargeV3Turbo, QuantizationType.Q5_0, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"),
     ];
 
     private readonly string _modelsDir;
@@ -58,6 +60,18 @@ public sealed class ModelManager
 
     public bool IsAvailable(WhisperModelInfo model) => File.Exists(GetPath(model));
 
+    internal static async Task<bool> HasExpectedHashAsync(string path, string expected, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        await using var file = File.OpenRead(path);
+        var actual = await System.Security.Cryptography.SHA256.HashDataAsync(file, cancellationToken);
+        return Convert.ToHexString(actual).Equals(expected, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Devuelve la ruta del modelo, descargándolo si falta. Reporta progreso [0..1].</summary>
     public async Task<string> EnsureWhisperModelAsync(
         WhisperModelInfo model,
@@ -65,24 +79,21 @@ public sealed class ModelManager
         CancellationToken cancellationToken)
     {
         var path = GetPath(model);
-        if (File.Exists(path))
+        if (await HasExpectedHashAsync(path, model.Sha256, cancellationToken))
         {
             progress?.Report(1);
             return path;
         }
 
-        await DownloadToFileAsync(
-            await WhisperGgmlDownloader.Default.GetGgmlModelAsync(model.Type, model.Quantization, cancellationToken),
-            path,
-            progress,
-            cancellationToken);
+        await using var source = await WhisperGgmlDownloader.Default.GetGgmlModelAsync(model.Type, model.Quantization, cancellationToken);
+        await DownloadToFileAsync(source, path, progress, cancellationToken, model.Sha256);
         return path;
     }
 
     /// <summary>Devuelve la ruta del modelo Silero VAD (ONNX oficial), descargándolo si falta.</summary>
     public async Task<string> EnsureVadModelAsync(CancellationToken cancellationToken)
     {
-        if (File.Exists(VadModelPath))
+        if (await HasExpectedHashAsync(VadModelPath, SileroVadSha256, cancellationToken))
         {
             return VadModelPath;
         }

@@ -1,6 +1,6 @@
 # ⚠️ Aviso legal y exención de responsabilidad — Voice Recorder
 
-> Última actualización: 2026-11-24 (revisión 2026-11-24.2) · Aplica a partir de la versión 1.7.0
+> Última actualización: 2026-12-05 · Aplica a partir de la versión 1.8.0
 
 ## 0. Aceptación
 
@@ -39,7 +39,7 @@ Voice Recorder **no está concebida ni adaptada para interceptar comunicaciones 
 
 - **Siempre es visible**: tiene ventana e icono en la bandeja del sistema, y el estado de la sesión (grabando, en pausa, detenida) se muestra en ambos. No existe un modo oculto, invisible ni «sigiloso».
 - **Solo graba cuando tú lo pides**: la captura empieza al pulsar *Iniciar* y termina con *Pausar* o *Detener*. No graba en segundo plano por su cuenta ni al arrancar Windows.
-- **No envía nada por su cuenta**: no hay envío remoto automático, sincronización en segundo plano ni reenvío de grabaciones o transcripciones a terceros. Solo salen datos en estos casos, siempre porque tú lo eliges: (1) si eliges transcribir con **OpenAI**, los tramos con voz del audio se envían a la API de OpenAI con **tu propia** clave; (2) si pides un **resumen** (o activas en *Resumen…* el resumen automático tras cada transcripción), el texto de la transcripción y las notas de la sesión se envían a OpenAI con tu clave, nunca el audio, y lo mismo ocurre con el **análisis de comunicación** experimental (desactivado por defecto y siempre generado a mano); (3) si subes una sesión a **Notion** (desactivado por defecto; la app siempre pregunta antes de subir), sus notas y lo que elijas (resumen, transcripción o análisis) se crean como una página en **tu propia** base de datos de Notion, nunca el audio; y (4) el **backup externo opcional** (desactivado por defecto), que solo se ejecuta cuando pulsas *Sincronizar…* y copia a **tu propia** cuenta de Azure Blob Storage. Por defecto la transcripción se hace en tu equipo con Whisper.
+- **Tú eliges qué datos compartes**. La transcripción se hace por defecto en tu equipo con Whisper. Si eliges transcribir con OpenAI, los tramos de voz se envían con tu clave. Los resúmenes y el análisis de comunicación envían texto a OpenAI con esa misma clave. Si subes una sesión a Notion, la app envía las notas y el contenido que elijas a tu base de datos. El respaldo opcional se ejecuta cuando pulsas *Sincronizar…* y usa tu cuenta de Azure Blob Storage. Si conectas el servidor MCP local, el cliente puede solicitar metadatos y segmentos de transcripción y decide cómo tratarlos. Consulta el detalle en [PRIVACY.md](PRIVACY.md).
 - **Solo captura el equipo en el que se ejecuta**: el micrófono y el audio que reproduce ese mismo PC. No accede a otros dispositivos, cuentas ni comunicaciones en las que el usuario no participa.
 
 Las propuestas o contribuciones que añadan funciones de ocultación, grabación encubierta, arranque silencioso o envío remoto de grabaciones **no se aceptarán**, y no se dará soporte a consultas cuyo fin sea un uso no permitido.

@@ -40,6 +40,8 @@ public sealed class MainViewModel : ViewModelBase
     private readonly SettingsService? _settings;
     private readonly UpdateService _updates = new();
     private readonly TranscriptionLog? _costLog;
+    private readonly string _audioDirectory;
+    private readonly HttpClient _publishHttp;
 
     /// <summary>Cliente HTTP compartido para la API de OpenAI (un bloque puede tardar).</summary>
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(3) };
@@ -65,7 +67,9 @@ public sealed class MainViewModel : ViewModelBase
         IAudioDeviceEnumerator devices,
         ThemeService? themes = null,
         SettingsService? settings = null,
-        TranscriptionLog? costLog = null)
+        TranscriptionLog? costLog = null,
+        string? audioDirectory = null,
+        HttpClient? publishHttp = null)
     {
         _store = store;
         _models = models;
@@ -73,6 +77,9 @@ public sealed class MainViewModel : ViewModelBase
         _themes = themes;
         _settings = settings;
         _costLog = costLog;
+        _audioDirectory = audioDirectory ?? Path.Join(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoiceRecorder", "audio");
+        _publishHttp = publishHttp ?? PublishHttp;
         _settings?.Load();
         _ui = SynchronizationContext.Current ?? new SynchronizationContext();
         _selectedTheme = themes?.Current ?? AppTheme.Dark;
@@ -196,15 +203,6 @@ public sealed class MainViewModel : ViewModelBase
 
     /// <summary>Registro de transcripciones (tiempo y coste) para la ventana «Costes…».</summary>
     public TranscriptionLog? CostLog => _costLog;
-
-    /// <summary>
-    /// Carpeta donde se escriben los WAV mientras se
-    /// graba; al guardar la sesión se mueven a la carpeta de la sesión.
-    /// </summary>
-    public static string AudioDirectory => Path.Join(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "VoiceRecorder",
-        "audio");
 
     /// <summary>Indica si se está deteniendo, transcribiendo o guardando la sesión.</summary>
     public bool IsFinalizing
@@ -559,9 +557,9 @@ public sealed class MainViewModel : ViewModelBase
                 null);
             transcriber.ErrorOccurred += ex => _ui.Post(_ => StatusText = $"Error: {ex.Message}", null);
 
-            var baseName = $"grabacion-{_sessionStart:yyyyMMdd-HHmmss}";
-            _micWriter = new WavChunkWriter(Path.Join(AudioDirectory, $"{baseName}{MicSuffix}"));
-            _loopWriter = new WavChunkWriter(Path.Join(AudioDirectory, $"{baseName}{CallSuffix}"));
+            var baseName = RecordingRecovery.RecordingName(_sessionStart);
+            _micWriter = new WavChunkWriter(Path.Join(_audioDirectory, $"{baseName}{MicSuffix}"));
+            _loopWriter = new WavChunkWriter(Path.Join(_audioDirectory, $"{baseName}{CallSuffix}"));
             transcriber.AudioTapped += OnAudioTapped;
 
             Segments.Clear();
@@ -661,14 +659,20 @@ public sealed class MainViewModel : ViewModelBase
             // y se transcribe cuando el usuario lo decida (ahora o más tarde).
             var duration = transcriber.ActiveElapsed;
             var title = $"Llamada {_sessionStart:dd/MM HH:mm}";
-            var notes = micPath is null ? string.Empty : BuildAudioNotes(micPath, loopPath);
+            var audioFiles = new[] { micPath, loopPath }.OfType<string>().ToArray();
+            var notes = RecordingRecovery.AudioNotes(audioFiles);
             var id = await Task.Run(() => _store.SaveSession(title, _sessionStart, duration, string.Empty, notes, []));
 
-            var audioFolder = AudioDirectory;
-            if (micPath is not null && _store is ISessionFileStore fileStore)
+            var audioFolder = _audioDirectory;
+            if (audioFiles.Length > 0 && _store is ISessionFileStore fileStore)
             {
-                string[] audioFiles = loopPath is null ? [micPath] : [micPath, loopPath];
-                await Task.Run(() => fileStore.AttachFiles(id, audioFiles));
+                if (!await Task.Run(() => RecordingRecovery.Attach(fileStore, id, audioFiles)))
+                {
+                    StatusText = $"La sesión se guardó, pero falta adjuntar audio. Voice Recorder volverá a intentarlo al abrirse. Carpeta temporal: {_audioDirectory}";
+                    LoadHistory(SearchText);
+                    return;
+                }
+
                 audioFolder = fileStore.GetSessionFolder(id) ?? audioFolder;
             }
 
@@ -694,16 +698,11 @@ public sealed class MainViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Notas de sesión con la ruta de los WAV conservados.</summary>
-    private static string BuildAudioNotes(string micPath, string? loopPath) => loopPath is null
-        ? $"Audio (micro): {micPath}"
-        : $"Audio (micro): {micPath}\nAudio (llamada): {loopPath}";
-
     /// <summary>Sufijo del WAV del micrófono (tu voz).</summary>
-    public const string MicSuffix = "-micro.wav";
+    public const string MicSuffix = RecordingRecovery.MicSuffix;
 
     /// <summary>Sufijo del WAV de la llamada (la otra persona).</summary>
-    public const string CallSuffix = "-llamada.wav";
+    public const string CallSuffix = RecordingRecovery.CallSuffix;
 
     /// <summary>
     /// Busca en la carpeta de una sesión sus grabaciones (micrófono y llamada).
@@ -957,15 +956,21 @@ public sealed class MainViewModel : ViewModelBase
         {
             StatusText = $"Generando {what} de «{session.Title}» con OpenAI…";
             var summarizer = new OpenAiSummarizer(
-                PublishHttp,
+                _publishHttp,
                 key,
                 _settings.SummaryModel,
                 usdPerMillionInput: _settings.SummaryUsdPerMillionInput,
                 usdPerMillionOutput: _settings.SummaryUsdPerMillionOutput);
             var result = await generate(summarizer, session, segments);
             clock.Stop();
-            await Task.Run(() => save(fileStore, result));
+            var saved = await Task.Run(() => save(fileStore, result));
             RecordRun(new TranscriptionRun(startedAt, engineName, result.Model, clock.Elapsed, 0, result.CostUsd, sessionId, session.Title));
+            if (!saved)
+            {
+                StatusText = $"Se generó {what}, pero la sesión ya no está disponible para guardarlo.";
+                return false;
+            }
+
             StatusText = $"{savedText} · {CostFormat.Duration(clock.Elapsed)} · {CostFormat.Cost(result.CostUsd)}.";
             LoadHistory(SearchText);
             return true;
@@ -1036,11 +1041,12 @@ public sealed class MainViewModel : ViewModelBase
             return false;
         }
 
-        if (session.Notion is { } previous
+        var pending = session.PendingNotion;
+        if (pending is null && session.Notion is { } previous
             && Confirm?.Invoke(
                 "Subir a Notion",
                 $"«{session.Title}» ya se subió a Notion el {previous.ExportedAt:dd/MM/yyyy HH:mm}. "
-                + "¿Crear una página nueva? La anterior se moverá a la papelera de Notion.") != true)
+                + "¿Crear una página nueva? La anterior solo se archivará si se verifica que pertenece a esta sesión y a la base configurada.") != true)
         {
             return false;
         }
@@ -1053,11 +1059,40 @@ public sealed class MainViewModel : ViewModelBase
 
         try
         {
-            StatusText = $"Subiendo «{session.Title}» a Notion…";
-            var exporter = new Storage.Notion.NotionExporter(PublishHttp, token, _settings.NotionDatabaseId!);
-            var export = await exporter.ExportAsync(session, segments, content, CancellationToken.None);
-            await Task.Run(() => fileStore.SetNotionExport(sessionId, export));
-            if (session.Notion is { } old)
+            var exporter = new Storage.Notion.NotionExporter(_publishHttp, token, _settings.NotionDatabaseId!);
+            var folder = fileStore.GetSessionFolder(sessionId);
+            if (folder is null)
+            {
+                StatusText = "La sesión ya no está disponible.";
+                return false;
+            }
+
+            if (pending is not null && !SettingsService.MatchesNotionReceipt(pending.OriginReceipt, exporter.DatabaseId, folder, pending.PageId))
+            {
+                StatusText = $"La subida pendiente se inició con otra base o perfil de Windows. Vuelve a la configuración original para continuar: {pending.Url}";
+                return false;
+            }
+
+            StatusText = pending is null ? $"Subiendo «{session.Title}» a Notion…" : "Reanudando la subida a Notion…";
+            var export = await exporter.ExportAsync(session, segments, content, CancellationToken.None, pending, async page =>
+            {
+                var checkpoint = page with { OriginReceipt = SettingsService.CreateNotionReceipt(exporter.DatabaseId, folder, page.PageId) };
+                pending = checkpoint;
+                if (!await Task.Run(() => fileStore.SetPendingNotionExport(sessionId, checkpoint)))
+                {
+                    throw new InvalidOperationException($"La página existe, pero no se pudo registrar la subida pendiente: {page.Url}");
+                }
+            });
+            export = export with { OriginReceipt = pending?.OriginReceipt };
+
+            if (!await Task.Run(() => fileStore.SetNotionExport(sessionId, export)))
+            {
+                StatusText = $"Página creada en Notion, pero no se pudo guardar el enlace: {export.Url}";
+                return false;
+            }
+
+            if (session.Notion is { } old
+                && SettingsService.MatchesNotionReceipt(old.OriginReceipt, exporter.DatabaseId, folder, old.PageId))
             {
                 try
                 {
@@ -1075,7 +1110,9 @@ public sealed class MainViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            StatusText = $"No se pudo subir a Notion: {ex.Message}";
+            StatusText = pending is null
+                ? $"No se pudo subir a Notion: {ex.Message}"
+                : $"La subida quedó pendiente. Pulsa «Subir a Notion» para reintentar en la misma página ({pending.Url}). {ex.Message}";
             return false;
         }
         finally

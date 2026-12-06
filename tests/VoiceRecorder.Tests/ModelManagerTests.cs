@@ -27,6 +27,20 @@ public class ModelManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task Verifica_El_Contenido_Existente_En_Cache()
+    {
+        var file = Path.Join(_dir, "cached.bin");
+        var bytes = Encoding.UTF8.GetBytes("modelo");
+        var token = TestContext.Current.CancellationToken;
+        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+        Assert.False(await ModelManager.HasExpectedHashAsync(file, hash, token));
+        await File.WriteAllBytesAsync(file, bytes, token);
+        Assert.True(await ModelManager.HasExpectedHashAsync(file, hash, token));
+        await File.WriteAllTextAsync(file, "otro", token);
+        Assert.False(await ModelManager.HasExpectedHashAsync(file, hash, token));
+    }
+
+    [Fact]
     public async Task Descarga_Con_Hash_Correcto_Se_Guarda()
     {
         var data = Encoding.UTF8.GetBytes("modelo de prueba");

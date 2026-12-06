@@ -7,6 +7,17 @@ public class SettingsServiceTests : IDisposable
 {
     private readonly string _dataDir = Path.Join(Path.GetTempPath(), $"vr-settings-{Guid.NewGuid():N}");
 
+    [Fact]
+    public void Recibo_De_Notion_Solo_Autoriza_La_Pagina_De_Esa_Sesion_Y_Base()
+    {
+        var receipt = SettingsService.CreateNotionReceipt("db", _dataDir, "page");
+        Assert.True(SettingsService.MatchesNotionReceipt(receipt, "db", _dataDir, "page"));
+        Assert.False(SettingsService.MatchesNotionReceipt(receipt, "otra", _dataDir, "page"));
+        Assert.False(SettingsService.MatchesNotionReceipt(receipt, "db", _dataDir + "-otra", "page"));
+        Assert.False(SettingsService.MatchesNotionReceipt(receipt, "db", _dataDir, "otra"));
+        Assert.False(SettingsService.MatchesNotionReceipt(null, "db", _dataDir, "page"));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_dataDir))

@@ -56,15 +56,14 @@ public sealed class OpenAiSummarizer
     /// <summary>
     /// Rubric of the experimental communication review. The criteria restate, in our own words,
     /// classic principles for dealing with people (rapport, listening, handling disagreement,
-    /// persuading without imposing, giving feedback); the source is deliberately not named in
-    /// the UI. Only the user's own side («Yo») is evaluated.
+    /// persuading without imposing, giving feedback); the rubric is inspired by Dale Carnegie. Only the user's own side («Yo») is evaluated.
     /// </summary>
     internal const string ReviewInstructions =
         """
         Eres un coach de comunicación interpersonal. Evalúa cómo condujo la conversación «Yo»
         (la persona que grabó la llamada); «Ellos» son los demás participantes. No evalúes a «Ellos».
         La transcripción es automática y puede tener errores: no penalices fallos de transcripción.
-        Usa las estadísticas de habla como apoyo para juzgar la escucha.
+        Aplica los principios de Cómo ganar amigos e influir en los demás, de Dale Carnegie. Usa las estadísticas de habla como contexto. Distingue lo observable de lo que no se puede inferir del texto, como la intención o el tono de voz.
 
         Criterios (puntúa cada uno de 1 a 5, o «sin datos» si la llamada no permite juzgarlo):
         1. Escucha activa: deja hablar, no interrumpe, hace preguntas abiertas, resume o parafrasea lo que oye.

@@ -1,6 +1,11 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
 using VoiceRecorder.App.Services;
 using VoiceRecorder.App.ViewModels;
 using VoiceRecorder.Core;
+using VoiceRecorder.Storage;
 using VoiceRecorder.Transcription;
 
 namespace VoiceRecorder.Tests;
@@ -156,6 +161,61 @@ public class MainViewModelOptionsTests : IDisposable
 
         Assert.False(viewModel.HasSetupHint);
         Assert.Null(viewModel.SetupHint);
+    }
+
+    [Fact]
+    public async Task Carnegie_Respeta_El_Ajuste_Y_Guarda_El_Analisis_Separado_Del_Resumen()
+    {
+        var root = Path.Join(_dataDir, "Sesiones");
+        var store = new FileSessionStore(root);
+        var settings = new SettingsService(_dataDir);
+        var costLog = new TranscriptionLog(_dataDir);
+        var id = store.SaveSession("Prueba de comunicación", DateTime.Now, TimeSpan.FromSeconds(4), "", "",
+        [
+            new TranscriptSegment(Speaker.Me, TimeSpan.Zero, TimeSpan.FromSeconds(2), "¿Qué te ayudaría?"),
+            new TranscriptSegment(Speaker.Them, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4), "Revisarlo juntos."),
+        ]);
+        using var handler = new ReviewHandler();
+        using var http = new HttpClient(handler);
+        var viewModel = new MainViewModel(store, new ModelManager(_modelsDir), new EmptyDevices(),
+            settings: settings, costLog: costLog, publishHttp: http);
+
+        Assert.False(await viewModel.ReviewSessionAsync(id));
+        Assert.Null(handler.Body);
+        settings.ReviewEnabled = true;
+        Assert.False(await viewModel.ReviewSessionAsync(id));
+        Assert.Contains("clave de OpenAI", viewModel.StatusText);
+        Assert.Null(handler.Body);
+        settings.SetOpenAiKey("test-only");
+
+        Assert.True(await viewModel.ReviewSessionAsync(id));
+        Assert.Contains("Análisis guardado", viewModel.StatusText);
+        var session = new FileSessionStore(root).GetSession(id)!.Value.Session;
+        Assert.Null(session.CallSummary);
+        Assert.Equal("## Aciertos\n- Escucha activa [00:00:00]", session.Review?.Text);
+        Assert.Equal(MainViewModel.ReviewEngineName, Assert.Single(costLog.ReadAll()).Engine);
+
+        using var json = JsonDocument.Parse(handler.Body!);
+        var messages = json.RootElement.GetProperty("messages");
+        Assert.Contains("Cómo ganar amigos e influir en los demás", messages[0].GetProperty("content").GetString());
+        Assert.Contains("[00:00:00] Yo:", messages[1].GetProperty("content").GetString());
+        Assert.Contains("Estadísticas: Tiempo de habla", messages[1].GetProperty("content").GetString());
+    }
+
+    private sealed class ReviewHandler : HttpMessageHandler
+    {
+        public string? Body { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"choices":[{"message":{"content":"## Aciertos\n- Escucha activa [00:00:00]"}}],"usage":{"prompt_tokens":20,"completion_tokens":10}}""",
+                    Encoding.UTF8, "application/json"),
+            };
+        }
     }
 
     private sealed class EmptyStore : ISessionStore

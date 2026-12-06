@@ -77,6 +77,8 @@ Requisitos: [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0) y W
 
 ## 📖 Uso
 
+Para consultar las sesiones y sus transcripciones desde un asistente, conecta el [servidor MCP local](mcp/README.md).
+
 1. Elige tu micrófono, el modelo y el idioma en **Configuración** (⚙, arriba a la derecha; solo la primera vez). Si falta el micrófono o el modelo, la pantalla principal te lo avisa, y la barra inferior resume con qué vas a grabar (micrófono · modelo · idioma · motor). Entra a tu llamada (Meet, Teams, Zoom, …) y pulsa **Iniciar**. Arranca al instante y graba dos WAV: `grabacion-<fecha>-micro.wav` (tu voz) y `grabacion-<fecha>-llamada.wav` (la otra persona).
 2. **Pausar** si necesitas un descanso · **Detener** para guardar la sesión con su audio.
 3. Al detener, la app pregunta si quieres **transcribir ahora** y con qué motor (propone el de por defecto). Si eliges *Más tarde*, la sesión queda «sin transcribir».
@@ -128,11 +130,11 @@ Con el modelo por defecto, el resumen de una llamada de una hora suele costar al
 
 Cada sesión se crea como una página: el título va en la propiedad de título y, si existen, se rellenan **Fecha** (fecha), **Etiquetas** (selección múltiple) y **Duración** (número en minutos, o texto). Dentro van las notas y lo que marques en **Qué se sube**: el **resumen**, la **transcripción** completa (en un encabezado plegable) y/o el **análisis de comunicación** (también plegable, solo si el experimento está activo). Puedes marcar uno, otro o varios. El audio no se sube.
 
-Al terminar una transcripción la app pregunta si quieres subir la sesión (puedes desactivar la pregunta en **Notion…**). También puedes subirla cuando quieras con **Subir a Notion** desde el chat de la sesión, que después muestra el enlace a la página. Si vuelves a subirla, se crea una página nueva y la anterior se mueve a la papelera de Notion. El token se guarda cifrado con DPAPI.
+Al terminar una transcripción la app pregunta si quieres subir la sesión (puedes desactivar la pregunta en **Notion…**). También puedes usar **Subir a Notion** desde el chat de la sesión. El enlace aparece al completar la subida. Si queda a medias, pulsa el mismo botón para continuar en esa página. Si vuelves a exportar una sesión ya subida, se crea una página nueva y la anterior solo se archiva si la aplicación verifica su origen y su base de datos. El token se guarda cifrado con DPAPI.
 
 ### Análisis de comunicación (experimental)
 
-Actívalo en **Configuración › Experimental**. Viene desactivado. Después, en el chat de una sesión transcrita, pulsa **Analizar conversación** (o *Reanalizar* para regenerarlo). Nunca se genera solo.
+Actívalo en **Configuración › Experimental**. Viene desactivado. Después, en el chat de una sesión transcrita, pulsa **Analizar · Dale Carnegie** para evaluar tu participación con los principios de *Cómo ganar amigos e influir en los demás* (o *Reanalizar* para regenerarlo). Nunca se genera solo.
 
 Evalúa solo tu parte de la conversación (`Yo`) con ocho criterios de buenas prácticas: escucha activa, interés genuino por el otro, reconocimiento sincero, tono y cordialidad, manejo del desacuerdo, empatía, persuasión colaborativa, y peticiones y feedback. El resultado siempre tiene la misma estructura:
 

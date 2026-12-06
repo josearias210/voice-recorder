@@ -7,7 +7,7 @@
     Pensado para el CI de Windows (job «E2E» de ci.yml), donde hay escritorio
     pero ningún dispositivo de audio. Pasos:
       1. Con -AcceptLegalNotice, prepara un perfil de prueba en
-         %LOCALAPPDATA%\VoiceRecorder: settings.json con el aviso legal
+         una carpeta temporal exclusiva: settings.json con el aviso legal
          aceptado y el análisis experimental activo, una sesión de
          demostración con transcripción, resumen y análisis (datos ficticios,
          scripts/e2e/demo-session.json) y un registro de costes de ejemplo.
@@ -23,8 +23,7 @@
     Si una pantalla falla, se anota, se captura lo que haya y se sigue con las
     demás; al final sale con código distinto de 0.
 
-    No lo ejecutes en tu equipo con -AcceptLegalNotice: sobrescribe tu
-    %LOCALAPPDATA%\VoiceRecorder (settings.json, sesiones y costes).
+    -AcceptLegalNotice utiliza un perfil temporal con datos ficticios.
 
 .EXAMPLE
     .\scripts\e2e-smoke.ps1 -AppPath publish\VoiceRecorder.exe -OutDir artifacts\e2e -AcceptLegalNotice
@@ -52,6 +51,7 @@ $manifest = Join-Path $outPath 'screens.json'
 
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, System.Security, UIAutomationClient, UIAutomationTypes
 Add-Type -Namespace E2E -Name Native -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 '@
@@ -62,25 +62,27 @@ $Tree = [System.Windows.Automation.TreeScope]
 # ---------------------------------------------------------------- helpers
 
 function Save-Capture([string]$Path, $Element = $null) {
-    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    if ($Element) {
-        $rect = $Element.Current.BoundingRectangle
-        if (-not $rect.IsEmpty -and $rect.Width -gt 0 -and $rect.Height -gt 0) {
-            # Window bounds clipped to the screen.
-            $left = [Math]::Max([int]$rect.Left, $bounds.Left)
-            $top = [Math]::Max([int]$rect.Top, $bounds.Top)
-            $right = [Math]::Min([int]$rect.Right, $bounds.Right)
-            $bottom = [Math]::Min([int]$rect.Bottom, $bounds.Bottom)
-            if ($right -gt $left -and $bottom -gt $top) {
-                $bounds = New-Object System.Drawing.Rectangle $left, $top, ($right - $left), ($bottom - $top)
-            }
-        }
+    if (!$Element) {
+        $Element = $UIA::FromHandle($script:process.MainWindowHandle)
+    }
+    $window = $Element.Current
+    if ($window.ProcessId -ne $script:process.Id -or !$window.NativeWindowHandle) {
+        throw 'La captura requiere una ventana de la aplicación de prueba.'
     }
 
-    $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+    $bounds = $window.BoundingRectangle
+    $bitmap = New-Object System.Drawing.Bitmap ([int]$bounds.Width), ([int]$bounds.Height)
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     try {
-        $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+        $dc = $graphics.GetHdc()
+        try {
+            if (![E2E.Native]::PrintWindow([IntPtr]$window.NativeWindowHandle, $dc, 2)) {
+                throw 'No se pudo capturar la ventana.'
+            }
+        }
+        finally {
+            $graphics.ReleaseHdc($dc)
+        }
         $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
     }
     finally {
@@ -163,7 +165,7 @@ $screens = [System.Collections.Generic.List[object]]::new()
 $checks = [System.Collections.Generic.List[string]]::new()
 $failures = [System.Collections.Generic.List[string]]::new()
 
-# Captures a window (or the whole screen) as screens/NN-<slug>.png and records it in the manifest.
+# Captures an application window as screens/NN-<slug>.png and records it in the manifest.
 function Add-Screen([string]$Slug, [string]$Title, $Element = $null) {
     $file = '{0:D2}-{1}.png' -f ($screens.Count + 1), $Slug
     Save-Capture (Join-Path $screensDir $file) $Element
@@ -196,10 +198,7 @@ function Initialize-Profile {
     }
 
     $version = $Matches[1]
-    $dataDir = Join-Path $env:LOCALAPPDATA 'VoiceRecorder'
-    if (Test-Path $dataDir) {
-        Remove-Item -Recurse -Force $dataDir
-    }
+    $dataDir = Join-Path ([IO.Path]::GetTempPath()) "VoiceRecorder-smoke/$smokeProfile"
 
     New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
     [ordered]@{
@@ -221,6 +220,7 @@ function Initialize-Profile {
 
 # ---------------------------------------------------------------- run
 
+$smokeProfile = [guid]::NewGuid().ToString("N")
 $process = $null
 $fatal = $null
 try {
@@ -229,7 +229,11 @@ try {
     }
 
     $exe = Resolve-Path $AppPath
-    $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+    $launchOptions = @{}
+    if ($AcceptLegalNotice) {
+        $launchOptions.ArgumentList = @('--smoke-profile', $smokeProfile)
+    }
+    $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru @launchOptions
     $checks.Add("Proceso iniciado (PID $($process.Id))")
 
     # Waits for the main window (its title includes «Transcriptor de llamadas»).
@@ -363,7 +367,7 @@ if (-not $fatal) {
             }
 
             Start-Sleep -Milliseconds 600
-            foreach ($name in 'Regenerar resumen', 'Reanalizar conversación', 'Subir a Notion') {
+            foreach ($name in 'Regenerar resumen', 'Reanalizar · Dale Carnegie', 'Subir a Notion') {
                 if (-not (Find-Element $chat $name ([System.Windows.Automation.ControlType]::Button))) {
                     throw "No se encontró el botón «$name» en el chat."
                 }

@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/mcp/">
+    <Project Path="mcp/VoiceRecorder.Mcp.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/VoiceRecorder.App/VoiceRecorder.App.csproj" />
     <Project Path="src/VoiceRecorder.Audio/VoiceRecorder.Audio.csproj" />

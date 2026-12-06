@@ -10,7 +10,7 @@ namespace VoiceRecorder.App.Services;
 public static class LegalNotice
 {
     /// <summary>Versión del texto del aviso. Súbela cuando cambien DISCLAIMER.md o PRIVACY.md de forma relevante.</summary>
-    public const string Version = "2026-11-24.2";
+    public const string Version = "2026-12-05";
 
     public const string Title = "Voice Recorder · Aviso legal";
 
@@ -21,6 +21,7 @@ public static class LegalNotice
         "• NO está permitido usarla para grabar a escondidas, espiar ni vigilar a otras personas. La aplicación siempre es visible, solo graba cuando pulsas Iniciar y no envía nada a nadie.\n\n" +
         "• Las transcripciones automáticas contienen errores y no son un registro fiel de la conversación.\n\n" +
         "• El audio de cada llamada se guarda en tu equipo y por defecto se transcribe también en tu equipo (Whisper). No hay telemetría. Solo salen datos cuando tú lo eliges: si transcribes con OpenAI, el audio con voz se envía a OpenAI con TU clave (de pago, sujeto a su política de privacidad); si pides un resumen (o activas el resumen automático) o un análisis de comunicación (experimental), el texto de la transcripción se envía a OpenAI con TU clave; si subes una sesión a Notion (la app siempre te lo pregunta), lo que elijas (resumen, transcripción o análisis) va a TU base de datos de Notion; y el backup externo opcional envía a TU propia cuenta de Azure.\n\n" +
+        "• Si conectas el servidor MCP opcional, el cliente que lo invoque puede recibir títulos, fechas y segmentos de transcripción. El cliente decide cómo procesa esos datos.\n\n" +
         "El texto completo está en DISCLAIMER.md y PRIVACY.md, en la carpeta de la aplicación y en el botón «Aviso legal».\n\n" +
         "¿Aceptas estas condiciones? Si eliges «No», la aplicación se cerrará.";
 

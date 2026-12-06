@@ -96,7 +96,7 @@
             <Expander IsExpanded="False" Foreground="{DynamicResource TextBrush}">
                 <Expander.Header>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Análisis de comunicación" FontWeight="SemiBold" />
+                        <TextBlock Text="Análisis de comunicación · Dale Carnegie" FontWeight="SemiBold" />
                         <TextBlock Text="experimental" Foreground="{DynamicResource MutedBrush}" FontSize="11" FontStyle="Italic"
                                    Margin="8,0,0,0" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding ReviewInfo}" Foreground="{DynamicResource MutedBrush}" FontSize="11"
@@ -150,8 +150,7 @@
                         ToolTip="Genera con OpenAI un resumen con puntos clave, decisiones y tareas. Solo se envía el texto de la transcripción (nunca el audio), con tu clave." />
                 <Button x:Name="ReviewButton" Content="{Binding ReviewButtonText}" Tag="&#xE9D9;" Style="{StaticResource SecondaryButton}"
                         Margin="6,0,0,0" Click="Review_Click"
-                        Visibility="{Binding IsReviewEnabled, Converter={StaticResource BoolToVis}}"
-                        ToolTip="Experimental: evalúa con OpenAI cómo condujiste la conversación (escucha, empatía, manejo del desacuerdo, persuasión) y propone mejoras. Solo se envía el texto." />
+                        ToolTip="Según los principios de Dale Carnegie en Cómo ganar amigos e influir en los demás, evalúa con OpenAI cómo condujiste la conversación (escucha, empatía, manejo del desacuerdo, persuasión) y propone mejoras. Solo se envía el texto." />
                 <Button x:Name="NotionButton" Content="Subir a Notion" Tag="&#xE898;" Style="{StaticResource SecondaryButton}"
                         Margin="6,0,0,0" Click="UploadNotion_Click"
                         ToolTip="Crea una página en tu base de datos de Notion con el resumen y la transcripción. Se configura en Configuración › «Notion…»." />

@@ -41,6 +41,9 @@ public interface ISessionFileStore : ISessionStore
     /// <summary>Saves (or, with null, removes) the session's communication review. Returns false if the session does not exist.</summary>
     bool SetReview(long id, CallSummary? review);
 
-    /// <summary>Records (or, with null, forgets) the Notion page of the session. Returns false if the session does not exist.</summary>
+    /// <summary>Records the Notion page while its content is being uploaded.</summary>
+    bool SetPendingNotionExport(long id, NotionExport export);
+
+    /// <summary>Records the completed Notion page and clears any pending upload. Returns false if the session does not exist.</summary>
     bool SetNotionExport(long id, NotionExport? export);
 }
