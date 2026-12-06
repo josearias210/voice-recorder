@@ -250,9 +250,17 @@ public sealed class BackupService : IDisposable
                     }
 
                     Directory.CreateDirectory(Path.GetDirectoryName(local)!);
-                    var temp = local + ".download.tmp";
-                    await target.DownloadAsync(file.RelativePath, temp, cancellationToken);
-                    File.Move(temp, local, overwrite: true);
+                    var temp = Path.Join(Path.GetDirectoryName(local), $"{Guid.NewGuid():N}.download.tmp");
+                    try
+                    {
+                        await target.DownloadAsync(file.RelativePath, temp, cancellationToken);
+                        RejectLinks(local);
+                        File.Move(temp, local, overwrite: overwriteChanged);
+                    }
+                    finally
+                    {
+                        File.Delete(temp);
+                    }
                     downloaded++;
                 }
                 catch (OperationCanceledException)
@@ -286,7 +294,13 @@ public sealed class BackupService : IDisposable
             return [];
         }
 
-        return Directory.EnumerateFiles(_rootDirectory, "*", SearchOption.AllDirectories)
+        RejectLinks(_rootDirectory);
+        return Directory.EnumerateFiles(_rootDirectory, "*", new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = false,
+        })
             .Where(f => !f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
             .Select(f => (Path.GetRelativePath(_rootDirectory, f).Replace('\\', '/'), f))
             .OrderBy(f => f.Item1, StringComparer.Ordinal)
@@ -314,6 +328,7 @@ public sealed class BackupService : IDisposable
             var (relative, full) = local[i];
             try
             {
+                RejectLinks(full);
                 var md5 = await ComputeMd5Async(full, cancellationToken);
                 if (remote.TryGetValue(relative, out var remoteFile) && SameContent(remoteFile, md5))
                 {
@@ -416,7 +431,30 @@ public sealed class BackupService : IDisposable
             throw new InvalidOperationException($"Ruta fuera de la carpeta de sesiones: {relativePath}");
         }
 
+        RejectLinks(full);
         return full;
+    }
+
+    private static void RejectLinks(string path)
+    {
+        for (string? part = path; part is not null; part = Path.GetDirectoryName(part))
+        {
+            try
+            {
+                if ((File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0)
+                {
+                    throw new IOException("El respaldo no admite enlaces ni uniones de directorio.");
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                // A restore can create new files and directories.
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // Continue checking existing ancestors.
+            }
+        }
     }
 
     private static bool SameContent(RemoteFile remote, byte[] localMd5) =>

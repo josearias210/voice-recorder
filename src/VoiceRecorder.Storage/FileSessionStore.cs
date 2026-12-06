@@ -248,7 +248,10 @@ public sealed class FileSessionStore : ISessionFileStore
 
     public bool SetCallSummary(long id, CallSummary? summary) => Update(id, data => data with { CallSummary = summary });
 
-    public bool SetNotionExport(long id, NotionExport? export) => Update(id, data => data with { Notion = export });
+    public bool SetPendingNotionExport(long id, NotionExport export) => Update(id, data => data with { PendingNotion = export });
+
+    public bool SetNotionExport(long id, NotionExport? export) =>
+        Update(id, data => data with { Notion = export, PendingNotion = null });
 
     public bool SetReview(long id, CallSummary? review) => Update(id, data => data with { Review = review });
 
@@ -362,7 +365,11 @@ public sealed class FileSessionStore : ISessionFileStore
     {
         var known = new HashSet<string>(_folders.Values, StringComparer.OrdinalIgnoreCase);
         var pending = new List<(string Folder, SessionFile Data)>();
-        var folders = Directory.EnumerateFiles(RootDirectory, SessionFileName, SearchOption.AllDirectories)
+        var folders = Directory.EnumerateFiles(RootDirectory, SessionFileName, new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+        })
             .Select(file => Path.GetDirectoryName(file)!);
         foreach (var folder in folders)
         {
@@ -443,7 +450,8 @@ public sealed class FileSessionStore : ISessionFileStore
         data.LastTranscription,
         data.CallSummary,
         data.Notion,
-        data.Review);
+        data.Review,
+        data.PendingNotion);
 
     private static SessionFile? TryRead(string folder)
     {
@@ -499,7 +507,8 @@ public sealed class FileSessionStore : ISessionFileStore
         TranscriptionRun? LastTranscription = null,
         CallSummary? CallSummary = null,
         NotionExport? Notion = null,
-        CallSummary? Review = null);
+        CallSummary? Review = null,
+        NotionExport? PendingNotion = null);
 
     /// <summary>Segmento de transcripción dentro de <c>session.json</c>.</summary>
     internal sealed record SegmentFile(Speaker Speaker, double Start, double End, string? Text);

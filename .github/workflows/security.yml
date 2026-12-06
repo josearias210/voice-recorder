@@ -87,10 +87,8 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/repo"
           python:3.13-slim sh -c
           "pip install --quiet --disable-pip-version-check zizmor==1.33.1
-          && zizmor --offline --format sarif /repo/.github/workflows > /repo/zizmor.sarif;
-          code=\$?;
-          zizmor --offline /repo/.github/workflows;
-          exit \$code"
+          && zizmor --offline --format sarif /repo/.github/workflows > /repo/zizmor.sarif
+          && zizmor --offline /repo/.github/workflows"
 
       - name: Upload zizmor report
         if: always() && hashFiles('zizmor.sarif') != ''

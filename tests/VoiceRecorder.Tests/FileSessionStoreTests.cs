@@ -62,6 +62,27 @@ public sealed class FileSessionStoreTests : IDisposable
     }
 
     [Fact]
+    public void Conserva_La_Pagina_Publicada_Mientras_Se_Reanuda_La_Nueva()
+    {
+        var store = new FileSessionStore(_root);
+        var id = store.SaveSession("Llamada", DateTime.Now, TimeSpan.Zero, "", "", []);
+        var oldPage = new NotionExport("page-1", "https://www.notion.so/page-1", DateTime.Now);
+        var pendingPage = new NotionExport("page-2", "https://www.notion.so/page-2", DateTime.Now);
+        Assert.True(store.SetNotionExport(id, oldPage));
+        Assert.True(store.SetPendingNotionExport(id, pendingPage));
+
+        var reopened = new FileSessionStore(_root);
+        var (before, _) = reopened.GetSession(id)!.Value;
+        Assert.Equal(oldPage, before.Notion);
+        Assert.Equal(pendingPage, before.PendingNotion);
+
+        Assert.True(reopened.SetNotionExport(id, pendingPage));
+        var (after, _) = new FileSessionStore(_root).GetSession(id)!.Value;
+        Assert.Equal(pendingPage, after.Notion);
+        Assert.Null(after.PendingNotion);
+    }
+
+    [Fact]
     public void ReplaceSegments_Sustituye_La_Transcripcion_Y_Conserva_Los_Metadatos()
     {
         var store = new FileSessionStore(_root);

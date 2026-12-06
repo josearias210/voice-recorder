@@ -103,7 +103,7 @@ public partial class ChatWindow : Window, INotifyPropertyChanged
         ? $"{r.Model} · {r.CreatedAt:dd/MM/yyyy HH:mm} · {CostFormat.Cost(r.CostUsd)}"
         : string.Empty;
 
-    public string ReviewButtonText => Summary.Review is null ? "Analizar conversación" : "Reanalizar conversación";
+    public string ReviewButtonText => Summary.Review is null ? "Analizar · Dale Carnegie" : "Reanalizar · Dale Carnegie";
 
     public bool HasNotionLink => Summary.Notion is not null;
 
@@ -230,6 +230,12 @@ public partial class ChatWindow : Window, INotifyPropertyChanged
     {
         if (_actions is null)
         {
+            return;
+        }
+
+        if (!IsReviewEnabled)
+        {
+            System.Windows.MessageBox.Show(this, "Activa «Análisis de comunicación» en Configuración › Experimental. Después vuelve a la sesión para analizar tu conversación con los principios de Cómo ganar amigos e influir en los demás.", "Análisis con Dale Carnegie", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 

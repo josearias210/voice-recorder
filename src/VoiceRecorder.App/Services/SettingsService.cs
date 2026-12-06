@@ -257,6 +257,14 @@ public sealed class SettingsService
         }
     }
 
+    private static readonly byte[] NotionReceiptEntropy = Encoding.UTF8.GetBytes("VoiceRecorder.NotionReceipt.v1");
+
+    internal static string? CreateNotionReceipt(string databaseId, string folder, string pageId) =>
+        Protect(JsonSerializer.Serialize(new[] { databaseId, Path.GetFullPath(folder), pageId }), NotionReceiptEntropy);
+
+    internal static bool MatchesNotionReceipt(string? receipt, string databaseId, string folder, string pageId) =>
+        Unprotect(receipt, NotionReceiptEntropy) == JsonSerializer.Serialize(new[] { databaseId, Path.GetFullPath(folder), pageId });
+
     private static string? Protect(string? secret, byte[] entropy) =>
         string.IsNullOrEmpty(secret)
             ? null

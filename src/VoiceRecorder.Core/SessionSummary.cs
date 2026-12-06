@@ -23,4 +23,5 @@ public sealed record SessionSummary(
     TranscriptionRun? LastTranscription = null,
     CallSummary? CallSummary = null,
     NotionExport? Notion = null,
-    CallSummary? Review = null);
+    CallSummary? Review = null,
+    NotionExport? PendingNotion = null);

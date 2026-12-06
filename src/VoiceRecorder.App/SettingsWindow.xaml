@@ -151,7 +151,7 @@
                                    Text="Funciones en prueba: pueden cambiar o desaparecer. Están desactivadas por defecto." />
                         <CheckBox x:Name="ReviewBox" Click="ReviewBox_Click" Foreground="{DynamicResource TextBrush}">
                             <TextBlock TextWrapping="Wrap">
-                                <Run Text="Análisis de comunicación" FontWeight="SemiBold" /><Run Text=" · evalúa cómo condujiste la conversación (escucha activa, interés por el otro, tono, manejo del desacuerdo, empatía, persuasión y forma de pedir o dar feedback) con aciertos, fallas y mejoras concretas. Se genera solo cuando pulsas «Analizar conversación» en una sesión, con OpenAI (de pago); se envía el texto, nunca el audio." />
+                                <Run Text="Análisis de comunicación · Dale Carnegie" FontWeight="SemiBold" /><Run Text=" · aplica los principios de Cómo ganar amigos e influir en los demás para evaluar cómo condujiste la conversación (escucha activa, interés por el otro, tono, manejo del desacuerdo, empatía, persuasión y forma de pedir o dar feedback) con aciertos, fallas y mejoras concretas. Se genera solo cuando pulsas «Analizar · Dale Carnegie» en una sesión, con OpenAI (de pago); se envía el texto, nunca el audio." />
                             </TextBlock>
                         </CheckBox>
                     </StackPanel>

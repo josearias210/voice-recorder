@@ -27,6 +27,8 @@ public class NotionExporterTests
     {
         public List<(HttpMethod Method, string Path, JsonNode? Body, HttpRequestMessage Request)> Requests { get; } = [];
 
+        public string PageParent { get; init; } = CanonicalId;
+
         public string DatabaseJson { get; init; } = Database;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -37,6 +39,8 @@ public class NotionExporterTests
             var json = (request.Method.Method, path) switch
             {
                 ("GET", _) when path.StartsWith("/v1/databases/", StringComparison.Ordinal) => DatabaseJson,
+                ("GET", _) when path.StartsWith("/v1/pages/", StringComparison.Ordinal) =>
+                    new JsonObject { ["parent"] = new JsonObject { ["database_id"] = PageParent } }.ToJsonString(),
                 ("POST", "/v1/pages") => """{"id":"page-1","url":"https://www.notion.so/page-1"}""",
                 ("PATCH", "/v1/blocks/page-1/children") when text!.Contains("is_toggleable") => """{"results":[{"id":"toggle-1"}]}""",
                 _ => """{"results":[]}""",
@@ -54,6 +58,115 @@ public class NotionExporterTests
         "Preparar oferta",
         2,
         CallSummary: summary);
+
+    [Fact]
+    public async Task Reanuda_Una_Pagina_Ya_Creada_Sin_Repetir_Bloques_Tras_Una_Respuesta_Ambigua()
+    {
+        using var handler = new InterruptedUpload();
+        using var client = new HttpClient(handler);
+        var exporter = new NotionExporter(client, "ntn_prueba", DatabaseId);
+        var segments = Enumerable.Range(0, 101)
+            .Select(i => new TranscriptSegment(Speaker.Me, TimeSpan.FromSeconds(i), TimeSpan.FromSeconds(i + 1), $"Frase {i}"))
+            .ToArray();
+        var cancellation = TestContext.Current.CancellationToken;
+        NotionExport? pending = null;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => exporter.ExportAsync(
+            Session(), segments, NotionContent.Transcript, cancellation, onPageCreated: page =>
+            {
+                pending = page;
+                return Task.CompletedTask;
+            }));
+        Assert.NotNull(pending);
+        Assert.Equal(100, handler.Segments.Count);
+        Assert.Equal(1, handler.TranscriptWrites);
+
+        var completed = await exporter.ExportAsync(Session(), segments, NotionContent.Transcript, cancellation, pending);
+
+        Assert.Equal(pending.PageId, completed.PageId);
+        Assert.Equal(1, handler.PagesCreated);
+        Assert.Equal(2, handler.PageBlocks.Count); // Note and transcript heading.
+        Assert.Equal(2, handler.TranscriptWrites);
+        Assert.Equal(101, handler.Segments.Count);
+        Assert.Equal("Frase 100", handler.Segments[^1]["paragraph"]?["rich_text"]?[1]?["text"]?["content"]?.GetValue<string>());
+    }
+
+    private sealed class InterruptedUpload : HttpMessageHandler
+    {
+        public List<JsonNode> PageBlocks { get; } = [];
+        public List<JsonNode> Segments { get; } = [];
+        public int PagesCreated { get; private set; }
+        public int TranscriptWrites { get; private set; }
+        private const string PageId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        private const string TranscriptId = "transcript";
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri!;
+            var path = uri.AbsolutePath;
+            if (request.Method == HttpMethod.Get)
+            {
+                return path switch
+                {
+                    "/v1/databases/" + CanonicalId => Reply(HttpStatusCode.OK, Database),
+                    "/v1/pages/" + PageId => Reply(HttpStatusCode.OK, $$$"""{"parent":{"database_id":"{{{CanonicalId}}}"}}"""),
+                    "/v1/blocks/" + PageId + "/children" => Results(PageBlocks),
+                    "/v1/blocks/" + TranscriptId + "/children" => uri.Query.Length == 0
+                        ? Results(Segments.Take(60), "next") : Results(Segments.Skip(60)),
+                    _ => throw new InvalidOperationException($"Unexpected GET {uri}"),
+                };
+            }
+
+            var data = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
+            var children = data["children"]!.AsArray().Select(block => block!.DeepClone());
+            if (request.Method == HttpMethod.Post && path == "/v1/pages")
+            {
+                PagesCreated++;
+                PageBlocks.AddRange(children);
+                return Reply(HttpStatusCode.OK, $$"""{"id":"{{PageId}}","url":"https://www.notion.so/{{PageId}}"}""");
+            }
+
+            if (request.Method == HttpMethod.Patch && path == "/v1/blocks/" + PageId + "/children")
+            {
+                var heading = children.Single();
+                heading["id"] = TranscriptId;
+                PageBlocks.Add(heading);
+                return Results([heading]);
+            }
+
+            if (request.Method == HttpMethod.Patch && path == "/v1/blocks/" + TranscriptId + "/children")
+            {
+                Segments.AddRange(children);
+                return ++TranscriptWrites == 1
+                    ? Reply(HttpStatusCode.ServiceUnavailable, """{"message":"Response lost after the write"}""")
+                    : Results([]);
+            }
+
+            throw new InvalidOperationException($"Unexpected {request.Method} {uri}");
+        }
+
+        private static HttpResponseMessage Results(IEnumerable<JsonNode> blocks, string? cursor = null) =>
+            Reply(HttpStatusCode.OK, new JsonObject
+            {
+                ["results"] = new JsonArray([.. blocks.Select(block => block.DeepClone())]),
+                ["next_cursor"] = cursor,
+            }.ToJsonString());
+
+        private static HttpResponseMessage Reply(HttpStatusCode status, string body) =>
+            new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+    }
+
+    [Theory]
+    [InlineData(CanonicalId, true)]
+    [InlineData("01af8000-0000-0000-0000-000000000000", false)]
+    public async Task Archivar_Verifica_La_Base_De_La_Pagina(string parent, bool expected)
+    {
+        using var handler = new FakeNotion { PageParent = parent };
+        using var http = new HttpClient(handler);
+        var exporter = new NotionExporter(http, "test", CanonicalId);
+        await exporter.ArchivePageAsync(Guid.NewGuid().ToString(), TestContext.Current.CancellationToken);
+        Assert.Equal(expected, handler.Requests.Any(r => r.Method == HttpMethod.Patch));
+    }
 
     [Theory]
     [InlineData(DatabaseId)]

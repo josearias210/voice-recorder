@@ -11,4 +11,7 @@ public sealed record CallSummary(string Text, DateTime CreatedAt, string Model, 
 /// <param name="PageId">Id of the Notion page created for the session.</param>
 /// <param name="Url">Link to the page.</param>
 /// <param name="ExportedAt">Local date and time of the upload.</param>
-public sealed record NotionExport(string PageId, string Url, DateTime ExportedAt);
+public sealed record NotionExport(string PageId, string Url, DateTime ExportedAt)
+{
+    public string? OriginReceipt { get; init; }
+}

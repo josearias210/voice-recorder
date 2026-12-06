@@ -133,56 +133,126 @@ public sealed partial class NotionExporter
     }
 
     /// <summary>
-    /// Creates a page for the session in the database: summary (if any) and the transcript
-    /// inside a toggle heading. Returns where it was created.
+    /// Creates or finishes a page for the session. Saves the page reference before
+    /// appending content so a later attempt can resume after a partial upload.
     /// </summary>
     public async Task<NotionExport> ExportAsync(
         SessionSummary session,
         IReadOnlyList<TranscriptSegment> segments,
         NotionContent content,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        NotionExport? pending = null,
+        Func<NotionExport, Task>? onPageCreated = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(segments);
-        if (WhatWillBeUploaded(session, segments, content) == NotionContent.None)
+        content = WhatWillBeUploaded(session, segments, content);
+        if (content == NotionContent.None)
         {
             throw new InvalidOperationException("La sesión no tiene nada de lo que eliges subir (resumen, transcripción o análisis).");
         }
 
-        var info = await GetDatabaseInfoAsync(cancellationToken);
-
-        var body = new JsonObject
-        {
-            ["parent"] = new JsonObject { ["database_id"] = DatabaseId },
-            ["properties"] = BuildProperties(session, info),
-        };
         var headerBlocks = BuildHeaderBlocks(session, content);
-        body["children"] = new JsonArray([.. headerBlocks.Take(MaxBlocksPerRequest)]);
-
-        using var created = await SendAsync(HttpMethod.Post, "pages", body, cancellationToken);
-        var page = JsonNode.Parse(await created.Content.ReadAsStringAsync(cancellationToken))!;
-        var pageId = page["id"]?.GetValue<string>() ?? throw new InvalidOperationException("Notion no devolvió el Id de la página.");
-        var url = page["url"]?.GetValue<string>() ?? $"https://www.notion.so/{pageId.Replace("-", string.Empty, StringComparison.Ordinal)}";
-
-        await AppendBlocksAsync(pageId, headerBlocks.Skip(MaxBlocksPerRequest).ToList(), cancellationToken);
-
+        var sections = new List<(JsonObject Heading, IReadOnlyList<JsonObject> Blocks)>();
         if (content.HasFlag(NotionContent.Review) && session.Review is { } review)
         {
-            await AppendToggleAsync(pageId, "Análisis de comunicación", MarkdownToBlocks(review.Text, demoteHeadings: true), cancellationToken);
+            sections.Add((ToggleHeading("Análisis de comunicación"), MarkdownToBlocks(review.Text, demoteHeadings: true)));
         }
 
         if (content.HasFlag(NotionContent.Transcript))
         {
-            await AppendToggleAsync(pageId, "Transcripción", BuildTranscriptBlocks(segments), cancellationToken);
+            sections.Add((ToggleHeading("Transcripción"), BuildTranscriptBlocks(segments)));
         }
 
+        sections.RemoveAll(section => section.Blocks.Count == 0);
+
+        var firstHeaderCount = Math.Min(headerBlocks.Count, MaxBlocksPerRequest);
+        IReadOnlyList<JsonObject> existing = [];
+        if (pending is null)
+        {
+            pending = await CreatePageAsync(session, headerBlocks.Take(firstHeaderCount), cancellationToken);
+            if (onPageCreated is not null)
+            {
+                await onPageCreated(pending);
+            }
+        }
+        else
+        {
+            if (!await IsPageInDatabaseAsync(pending.PageId, cancellationToken))
+            {
+                throw new InvalidOperationException("La página pendiente ya no está disponible en la base configurada.");
+            }
+
+            existing = await ReadChildrenAsync(pending.PageId, cancellationToken);
+            CheckPrefix(existing, [.. headerBlocks, .. sections.Select(section => section.Heading)]);
+            firstHeaderCount = Math.Min(existing.Count, headerBlocks.Count);
+        }
+
+        var sectionOffset = headerBlocks.Count;
+        await AppendBlocksAsync(pending.PageId, headerBlocks.Skip(firstHeaderCount), cancellationToken);
+        foreach (var (heading, blocks) in sections)
+        {
+            if (sectionOffset < existing.Count)
+            {
+                var toggleId = BlockId(existing[sectionOffset]);
+                var children = await ReadChildrenAsync(toggleId, cancellationToken);
+                CheckPrefix(children, blocks);
+                await AppendBlocksAsync(toggleId, blocks.Skip(children.Count), cancellationToken);
+            }
+            else
+            {
+                var toggleId = BlockId((await AppendChildrenAsync(pending.PageId, new JsonArray(heading), cancellationToken)).FirstOrDefault());
+                await AppendBlocksAsync(toggleId, blocks, cancellationToken);
+            }
+
+            sectionOffset++;
+        }
+
+        return pending with { ExportedAt = DateTime.Now };
+    }
+
+    private async Task<NotionExport> CreatePageAsync(
+        SessionSummary session, IEnumerable<JsonObject> headers, CancellationToken cancellationToken)
+    {
+        var info = await GetDatabaseInfoAsync(cancellationToken);
+        var body = new JsonObject
+        {
+            ["parent"] = new JsonObject { ["database_id"] = DatabaseId },
+            ["properties"] = BuildProperties(session, info),
+            ["children"] = new JsonArray([.. headers.Select(header => header.DeepClone())]),
+        };
+        using var created = await SendAsync(HttpMethod.Post, "pages", body, cancellationToken, canReplay: false);
+        var page = JsonNode.Parse(await created.Content.ReadAsStringAsync(cancellationToken));
+        var pageId = page?["id"]?.GetValue<string>() ?? throw new InvalidOperationException("Notion no devolvió el Id de la página.");
+        var url = page?["url"]?.GetValue<string>() ?? $"https://www.notion.so/{pageId.Replace("-", string.Empty, StringComparison.Ordinal)}";
         return new NotionExport(pageId, url, DateTime.Now);
     }
 
     /// <summary>Moves a previously uploaded page to the trash (when uploading the session again).</summary>
     public async Task ArchivePageAsync(string pageId, CancellationToken cancellationToken)
     {
-        using var _ = await SendAsync(HttpMethod.Patch, $"pages/{pageId}", new JsonObject { ["archived"] = true }, cancellationToken);
+        if (!await IsPageInDatabaseAsync(pageId, cancellationToken))
+        {
+            return;
+        }
+
+        using var _ = await SendAsync(HttpMethod.Patch, $"pages/{Guid.Parse(pageId):D}", new JsonObject { ["archived"] = true }, cancellationToken);
+    }
+
+    private async Task<bool> IsPageInDatabaseAsync(string pageId, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(pageId, out var pageGuid))
+        {
+            return false;
+        }
+
+        var path = $"pages/{pageGuid:D}";
+        using var response = await SendAsync(HttpMethod.Get, path, null, cancellationToken);
+        var page = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        return page?["archived"]?.GetValue<bool>() != true
+            && page?["in_trash"]?.GetValue<bool>() != true
+            && Guid.TryParse(page?["parent"]?["database_id"]?.GetValue<string>(), out var parent)
+            && parent == Guid.Parse(DatabaseId);
     }
 
     internal static JsonObject BuildProperties(SessionSummary session, NotionDatabaseInfo info)
@@ -374,45 +444,62 @@ public sealed partial class NotionExporter
 
     private static string Clean(string text) => text.Replace("**", string.Empty, StringComparison.Ordinal).Trim();
 
-    /// <summary>Appends a toggle heading to the page and puts <paramref name="blocks"/> inside it, in batches.</summary>
-    private async Task AppendToggleAsync(string pageId, string title, IReadOnlyList<JsonObject> blocks, CancellationToken cancellationToken)
-    {
-        if (blocks.Count == 0)
-        {
-            return;
-        }
+    private static JsonObject ToggleHeading(string title) =>
+        Block("heading_2", RichText(title), extra: content => content["is_toggleable"] = true);
 
-        var toggle = new JsonObject
-        {
-            ["object"] = "block",
-            ["type"] = "heading_2",
-            ["heading_2"] = new JsonObject
-            {
-                ["rich_text"] = RichText(title),
-                ["is_toggleable"] = true,
-            },
-        };
-        using var appended = await SendAsync(
-            HttpMethod.Patch,
-            $"blocks/{pageId}/children",
-            new JsonObject { ["children"] = new JsonArray(toggle) },
-            cancellationToken);
-        var result = JsonNode.Parse(await appended.Content.ReadAsStringAsync(cancellationToken));
-        var toggleId = (result?["results"] as JsonArray)?.FirstOrDefault()?["id"]?.GetValue<string>()
-            ?? throw new InvalidOperationException($"Notion no devolvió el bloque «{title}».");
-        await AppendBlocksAsync(toggleId, blocks, cancellationToken);
-    }
+    private static string BlockId(JsonNode? block) => block?["id"]?.GetValue<string>()
+        ?? throw new InvalidOperationException("Notion no devolvió el identificador del bloque.");
 
-    private async Task AppendBlocksAsync(string parentId, IReadOnlyList<JsonObject> blocks, CancellationToken cancellationToken)
+    private static void CheckPrefix(IReadOnlyList<JsonObject> existing, IReadOnlyList<JsonObject> expected)
     {
-        for (var i = 0; i < blocks.Count; i += MaxBlocksPerRequest)
+        if (existing.Count > expected.Count || !existing.Select(BlockKey).SequenceEqual(expected.Take(existing.Count).Select(BlockKey)))
         {
-            var chunk = new JsonArray([.. blocks.Skip(i).Take(MaxBlocksPerRequest).Select(b => b.DeepClone())]);
-            using var _ = await SendAsync(HttpMethod.Patch, $"blocks/{parentId}/children", new JsonObject { ["children"] = chunk }, cancellationToken);
+            throw new InvalidOperationException("El contenido de la sesión o de la página pendiente cambió. Restáuralo antes de reintentar.");
         }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, JsonNode? body, CancellationToken cancellationToken)
+    private static (string Type, string Text, bool Toggle) BlockKey(JsonObject block)
+    {
+        var type = block["type"]!.GetValue<string>();
+        var body = block[type];
+        var text = string.Concat((body?["rich_text"] as JsonArray ?? []).Select(part => part?["text"]?["content"]?.GetValue<string>()));
+        return (type, text, body?["is_toggleable"]?.GetValue<bool>() == true);
+    }
+
+    private async Task<IReadOnlyList<JsonObject>> ReadChildrenAsync(string parentId, CancellationToken cancellationToken)
+    {
+        var blocks = new List<JsonObject>();
+        string? cursor = null;
+        do
+        {
+            var query = cursor is null ? string.Empty : $"?start_cursor={Uri.EscapeDataString(cursor)}";
+            using var response = await SendAsync(HttpMethod.Get, $"blocks/{parentId}/children{query}", null, cancellationToken);
+            var result = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            blocks.AddRange((result?["results"] as JsonArray ?? []).Cast<JsonObject>());
+            cursor = result?["next_cursor"]?.GetValue<string>();
+        } while (cursor is not null);
+
+        return blocks;
+    }
+
+    private async Task AppendBlocksAsync(string parentId, IEnumerable<JsonObject> blocks, CancellationToken cancellationToken)
+    {
+        foreach (var batch in blocks.Chunk(MaxBlocksPerRequest))
+        {
+            await AppendChildrenAsync(parentId, new JsonArray([.. batch.Select(block => block.DeepClone())]), cancellationToken);
+        }
+    }
+
+    private async Task<JsonArray> AppendChildrenAsync(string parentId, JsonArray children, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Patch, $"blocks/{parentId}/children",
+            new JsonObject { ["children"] = children }, cancellationToken, canReplay: false);
+        var result = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        return result?["results"] as JsonArray ?? [];
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpMethod method, string path, JsonNode? body, CancellationToken cancellationToken, bool canReplay = true)
     {
         var payload = body?.ToJsonString();
         for (var attempt = 1; ; attempt++)
@@ -433,7 +520,10 @@ public sealed partial class NotionExporter
 
             using (response)
             {
-                var retryable = response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.Conflict || (int)response.StatusCode >= 500;
+                // An ambiguous reply to a create or append may have changed the page.
+                // Resume from the remote content instead of replaying that write.
+                var retryable = response.StatusCode == HttpStatusCode.TooManyRequests
+                    || (canReplay && (response.StatusCode == HttpStatusCode.Conflict || (int)response.StatusCode >= 500));
                 if (!retryable || attempt >= MaxAttempts)
                 {
                     throw new InvalidOperationException(await DescribeErrorAsync(response, cancellationToken));

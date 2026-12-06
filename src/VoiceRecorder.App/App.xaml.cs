@@ -3,6 +3,7 @@ using System.Windows;
 using VoiceRecorder.App.Services;
 using VoiceRecorder.App.ViewModels;
 using VoiceRecorder.Audio;
+using VoiceRecorder.Core;
 using VoiceRecorder.Storage;
 using VoiceRecorder.Transcription;
 using WinForms = System.Windows.Forms;
@@ -33,10 +34,13 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
 
         // Instancia única: si ya hay otra, la despertamos y salimos.
-        _instanceMutex = new Mutex(true, MutexName, out var createdNew);
+        var smokeProfile = e.Args is ["--smoke-profile", var value] && Guid.TryParseExact(value, "N", out var profileId)
+            ? profileId.ToString("N") : null;
+        var instanceSuffix = smokeProfile is null ? string.Empty : "-" + smokeProfile;
+        _instanceMutex = new Mutex(true, MutexName + instanceSuffix, out var createdNew);
         if (!createdNew)
         {
-            if (EventWaitHandle.TryOpenExisting(ActivateEventName, out var existing))
+            if (EventWaitHandle.TryOpenExisting(ActivateEventName + instanceSuffix, out var existing))
             {
                 existing.Set();
                 existing.Dispose();
@@ -51,7 +55,7 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+        _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName + instanceSuffix);
         _activateRegistration = ThreadPool.RegisterWaitForSingleObject(
             _activateEvent,
             (_, _) => ShowMainWindow(),
@@ -59,13 +63,13 @@ public partial class App : System.Windows.Application
             Timeout.Infinite,
             executeOnlyOnce: false);
 
-        var dataDir = Path.Join(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "VoiceRecorder");
-        var models = new ModelManager();
-        var themes = new ThemeService();
+        var dataDir = smokeProfile is null
+            ? Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoiceRecorder")
+            : Path.Join(Path.GetTempPath(), "VoiceRecorder-smoke", smokeProfile);
+        var models = new ModelManager(Path.Join(dataDir, "models"));
+        var themes = new ThemeService(dataDir);
         themes.Initialize();
-        var settings = new SettingsService();
+        var settings = new SettingsService(dataDir);
         if (!EnsureLegalNoticeAccepted(settings))
         {
             Shutdown();
@@ -84,12 +88,18 @@ public partial class App : System.Windows.Application
             migrationError = ex.Message;
         }
 
+        var audioDirectory = Path.Join(dataDir, "audio");
+        var recoveryStatus = RestoreRecordings(_store, audioDirectory);
         _backup = new BackupCoordinator(settings, _store);
-        var viewModel = new MainViewModel(_store, models, new WasapiDeviceEnumerator(), themes, settings, new TranscriptionLog(dataDir));
+        var viewModel = new MainViewModel(_store, models, new WasapiDeviceEnumerator(), themes, settings, new TranscriptionLog(dataDir), audioDirectory);
         _backup.SessionsDownloaded += () => Current.Dispatcher.BeginInvoke(() => viewModel.LoadHistory(viewModel.SearchText));
         if (migrationError is not null)
         {
             viewModel.StatusText = $"No se pudieron migrar las sesiones antiguas (sessions.db): {migrationError}";
+        }
+        else if (recoveryStatus is not null)
+        {
+            viewModel.StatusText = recoveryStatus;
         }
 
         _mainWindow = new MainWindow(viewModel, _store, settings, _backup);
@@ -115,6 +125,24 @@ public partial class App : System.Windows.Application
 
         // Comprobación de actualizaciones en segundo plano (5s tras arrancar).
         _ = viewModel.CheckForUpdatesDelayedAsync();
+    }
+
+    private static string? RestoreRecordings(ISessionFileStore store, string audioDirectory)
+    {
+        try
+        {
+            return RecordingRecovery.Restore(store, audioDirectory) switch
+            {
+                (0, 0) => null,
+                (var recovered, 0) => $"Grabaciones recuperadas en el historial: {recovered}.",
+                (var recovered, var pending) =>
+                    $"Grabaciones recuperadas: {recovered}. Pendientes de adjuntar: {pending}. Carpeta temporal: {audioDirectory}",
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"No se pudo revisar la carpeta de grabaciones pendientes: {ex.Message}";
+        }
     }
 
     /// <summary>
