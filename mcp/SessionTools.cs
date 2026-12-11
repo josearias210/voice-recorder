@@ -131,9 +131,16 @@ internal sealed class SessionTools(string root)
 
                 if (total >= desde && items.Count < limite)
                 {
-                    items.Add(new { id_sesion = sessionId, titulo = data.Session.Title, indice = index,
-                        hablante = segment.Speaker.ToString(), inicio = segment.Start.TotalSeconds,
-                        fin = segment.End.TotalSeconds, texto = segment.Text });
+                    items.Add(new
+                    {
+                        id_sesion = sessionId,
+                        titulo = data.Session.Title,
+                        indice = index,
+                        hablante = segment.Speaker.ToString(),
+                        inicio = segment.Start.TotalSeconds,
+                        fin = segment.End.TotalSeconds,
+                        texto = segment.Text
+                    });
                 }
                 total++;
             }
