@@ -222,10 +222,29 @@ jobs:
               url = 'https://github.com/josearias210/voice-recorder/releases/download/v$version/VoiceRecorder-win-Portable.zip'
             }
           }
-          $manifest | ConvertTo-Json -Depth 5 | Set-Content -Path bucket/voice-recorder.json -Encoding UTF8
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add bucket/voice-recorder.json
-          $stamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-          git commit -m "chore(scoop): release v$version [$stamp]" 2>$null
-          git push origin HEAD:main
+          $path = 'bucket/voice-recorder.json'
+          foreach ($attempt in 1..3) {
+            git fetch origin refs/heads/main
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo leer main.' }
+            git switch --detach FETCH_HEAD
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar main.' }
+
+            $current = Get-Content $path -Raw | ConvertFrom-Json
+            if ([version]$current.version -gt [version]$version) {
+              Write-Host "Scoop ya incluye una versión posterior: $($current.version)."
+              exit 0
+            }
+            $manifest | ConvertTo-Json -Depth 5 | Set-Content $path -Encoding UTF8
+            git add -- $path
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el manifiesto.' }
+            git diff --cached --quiet
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            if ($LASTEXITCODE -ne 1) { throw 'No se pudo comparar el manifiesto.' }
+            git commit -m "chore(scoop): release v$version"
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo guardar el manifiesto.' }
+            git push origin HEAD:main
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+          }
+          throw 'No se pudo actualizar Scoop en main después de tres intentos.'
