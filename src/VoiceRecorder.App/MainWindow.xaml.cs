@@ -70,6 +70,8 @@ public partial class MainWindow : Window
         }
     }
 
+    private void Help_Click(object sender, RoutedEventArgs e) => new HelpWindow { Owner = this }.ShowDialog();
+
     private void SaveWindowState()
     {
         if (_settings is null)

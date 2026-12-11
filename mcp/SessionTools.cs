@@ -95,6 +95,52 @@ internal sealed class SessionTools(string root)
         return Page(session.Segments.Count, desde, limite, items);
     }
 
+    [McpServerTool(Name = "buscar_fragmentos", ReadOnly = true)]
+    [Description("Busca una frase literal en segmentos transcritos. Devuelve hablante, segundos e índice para leer contexto con leer_transcripcion. Sin id_sesion busca en toda la biblioteca.")]
+    public string FindFragments(string texto, long? id_sesion = null, int desde = 0, int limite = 20)
+    {
+        ValidatePage(desde, limite);
+        if (string.IsNullOrWhiteSpace(texto))
+        {
+            throw new McpException("Indica el texto que quieres buscar.");
+        }
+
+        var query = texto.Trim();
+        var store = OpenStore();
+        IEnumerable<long> ids = id_sesion is long id ? [id] : store?.ListSessions(query).Select(s => s.Id) ?? [];
+        var items = new List<object>(limite);
+        int total = 0;
+        foreach (long sessionId in ids)
+        {
+            if (store?.GetSession(sessionId) is not { } data)
+            {
+                if (id_sesion.HasValue)
+                {
+                    throw new McpException("Sesión no encontrada.");
+                }
+                continue;
+            }
+
+            for (int index = 0; index < data.Segments.Count; index++)
+            {
+                var segment = data.Segments[index];
+                if (!segment.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (total >= desde && items.Count < limite)
+                {
+                    items.Add(new { id_sesion = sessionId, titulo = data.Session.Title, indice = index,
+                        hablante = segment.Speaker.ToString(), inicio = segment.Start.TotalSeconds,
+                        fin = segment.End.TotalSeconds, texto = segment.Text });
+                }
+                total++;
+            }
+        }
+        return Page(total, desde, limite, items);
+    }
+
     private static void ValidatePage(int desde, int limite)
     {
         if (desde < 0 || limite is < 1 or > 100)

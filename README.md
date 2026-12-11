@@ -77,7 +77,7 @@ Requisitos: [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0) y W
 
 ## 📖 Uso
 
-Para consultar las sesiones y sus transcripciones desde un asistente, conecta el [servidor MCP local](mcp/README.md).
+Desde **Ayuda** puedes consultar la guía de grabación y copiar la ruta del [servidor MCP local](mcp/README.md) incluido con la aplicación. Tus agentes pueden listar sesiones, leer transcripciones y localizar una frase con su hablante y minuto.
 
 1. Elige tu micrófono, el modelo y el idioma en **Configuración** (⚙, arriba a la derecha; solo la primera vez). Si falta el micrófono o el modelo, la pantalla principal te lo avisa, y la barra inferior resume con qué vas a grabar (micrófono · modelo · idioma · motor). Entra a tu llamada (Meet, Teams, Zoom, …) y pulsa **Iniciar**. Arranca al instante y graba dos WAV: `grabacion-<fecha>-micro.wav` (tu voz) y `grabacion-<fecha>-llamada.wav` (la otra persona).
 2. **Pausar** si necesitas un descanso · **Detener** para guardar la sesión con su audio.

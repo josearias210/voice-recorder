@@ -7,11 +7,15 @@ Servidor local de solo lectura para consultar desde un asistente las sesiones gu
 | `buscar_sesiones(texto?, desde?, limite?)` | Busca en títulos, etiquetas, notas y transcripciones. Omite el texto para listar las sesiones recientes. | Identificador, título, fecha y número de segmentos, empezando por la sesión más reciente. |
 | `leer_transcripcion(id, desde?, limite?)` | Lee los segmentos de la sesión seleccionada en orden cronológico. | Hablante, inicio y fin en segundos y texto de cada segmento. |
 
-En ambas herramientas, `desde` es un índice que empieza en cero y `limite` admite de 1 a 100 elementos (20 por defecto). La respuesta incluye el total y `siguiente` para continuar, o `null` al terminar. Una sesión guardada sin transcribir tiene cero segmentos.
+La herramienta `buscar_fragmentos(texto, id_sesion?, desde?, limite?)` busca una frase literal dentro de cada segmento, sin distinguir mayúsculas. Omite el identificador para consultar todas las sesiones. Devuelve sesión, título, índice del segmento, hablante, texto e inicio y fin en segundos. Usa `indice` como punto de partida en `leer_transcripcion` para recuperar contexto.
+
+En las tres herramientas, `desde` es un índice que empieza en cero y `limite` admite de 1 a 100 elementos (20 por defecto). La respuesta incluye el total y `siguiente` para continuar, o `null` al terminar. Una sesión guardada sin transcribir tiene cero segmentos.
 
 ## Conectar un cliente
 
-Desde la raíz del repositorio, publica el ejecutable autónomo para Windows x64.
+Desde la versión 1.9.0, el instalador y el ZIP portable incluyen `mcp/VoiceRecorder.Mcp.exe`. Abre **Ayuda** en la ventana principal y copia la ruta completa. En un cliente con configuración JSON, escapa las barras inversas como en el ejemplo inferior.
+
+Si trabajas desde el código fuente, publica el ejecutable autónomo para Windows x64.
 
 ```powershell
 dotnet publish mcp/VoiceRecorder.Mcp.csproj -c Release -r win-x64 --self-contained true -o artifacts/mcp

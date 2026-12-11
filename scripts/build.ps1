@@ -40,6 +40,9 @@ if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish falló"
 }
 
+dotnet publish "$root/mcp/VoiceRecorder.Mcp.csproj" -c $Configuration -r $Runtime --self-contained true @versionArgs -o "$root/publish/mcp"
+if ($LASTEXITCODE -ne 0) { throw "No se pudo publicar el servidor MCP." }
+
 # Paquetes Velopack (Setup + releases para auto-update). Útil para probar el
 # flujo de actualización en local con VR_UPDATE_SOURCE.
 if ($VpkVersion) {

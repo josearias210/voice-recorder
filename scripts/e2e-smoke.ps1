@@ -313,6 +313,16 @@ catch {
 }
 
 if (-not $fatal) {
+    Invoke-Step 'Ayuda' {
+        Invoke-Button $main 'Ayuda'
+        $help = Wait-Window 'Ayuda de Voice Recorder'
+        try {
+            if (-not (Find-Element $help 'Conectar un agente')) { throw 'Falta la guía MCP.' }
+            Add-Screen 'ayuda' 'Ayuda de Voice Recorder' $help
+        } finally {
+            Close-Window $help
+        }
+    }
     Invoke-Step 'Configuración' {
         Invoke-Button $main 'Configuración'
         $settings = Wait-Window 'Configuración'

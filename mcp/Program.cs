@@ -17,6 +17,7 @@ var options = new McpServerOptions
     [
         McpServerTool.Create(sessions.Search),
         McpServerTool.Create(sessions.Read),
+        McpServerTool.Create(sessions.FindFragments),
     ],
 };
 await using var server = McpServer.Create(new StdioServerTransport("voice-recorder"), options);
