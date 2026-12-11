@@ -1,10 +1,10 @@
 {
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Transcriptor local de llamadas en tiempo real para Windows (Whisper + Silero VAD).",
   "homepage": "https://github.com/josearias210/voice-recorder",
   "license": "MIT",
-  "url": "https://github.com/josearias210/voice-recorder/releases/download/v1.8.0/VoiceRecorder-win-Portable.zip",
-  "hash": "3f87214cd3404938f9bcb77ab5f67e6e8be35383634f69c9bb677db4fb6f3e35",
+  "url": "https://github.com/josearias210/voice-recorder/releases/download/v1.9.0/VoiceRecorder-win-Portable.zip",
+  "hash": "4f042e763566eef8cc42ddac22bb9f4ba1c29abb736a72a81425a31c9dd303dc",
   "bin": "VoiceRecorder.exe",
   "shortcuts": [
     [
